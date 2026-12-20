@@ -1,12 +1,18 @@
-import { MatchLogic, MatchMode, Query, SearchField } from "./types";
+import { MatchLogic, MatchMode, Query, QuickDate, SearchField } from "./types";
 import { normaliseQuery } from "./query";
+import { Language, LanguageSetting, t } from "./i18n";
+import { DateFormat, DATE_FORMATS, QUICK_DATES } from "./dates";
 
 /** Where the reader options appear.
  * auto   – a second row under the search bar when the visual is tall enough
  *          (about 70 px), otherwise one row with an options button (0.5.4 default);
  * oneRow – always one row; the options replace the search row on demand;
- * off    – search only, no reader options. */
-export type OptionsLayout = "auto" | "oneRow" | "off";
+ * off    – search only, no reader options;
+ * dropdown (1.1.0) – one row with an Options button that opens a panel
+ *          inside the visual; below DROPDOWN_MIN_HEIGHT it works like auto. */
+export type OptionsLayout = "auto" | "oneRow" | "off" | "dropdown";
+/** Height (px) the dropdown panel needs; shorter visuals use the inline row. */
+export const DROPDOWN_MIN_HEIGHT = 200;
 
 /** Everything the creator sets in the Format pane. Colours are hex strings;
  * the visual fills unset colours from the report theme before calling
@@ -27,6 +33,20 @@ export interface CompactOptions {
     fontFamily: string; fontSize: number; textColor: string; secondaryColor: string;
     // Accent
     accent: string; iconColor: string;
+    // 1.1.0 search timing and display
+    /** Characters typed before search-as-you-type starts (Enter always searches). */
+    minChars: number;
+    /** Milliseconds to wait after the last key before searching as you type. */
+    searchDelay: number;
+    showClear: boolean;
+    /** Word after the match count ("10 deliveries"); "" = matches. */
+    countWord: string;
+    showTips: boolean;
+    // 1.1.0 dates and help
+    dateFormat: DateFormat;
+    quickDates: QuickDate[];
+    showWelcome: boolean;
+    language: LanguageSetting;
 }
 
 export const DEFAULT_FONT = "Segoe UI, wf_segoe-ui_normal, helvetica, arial, sans-serif";
@@ -39,7 +59,11 @@ export const COMPACT_DEFAULTS: Readonly<CompactOptions> = Object.freeze({
     borderShow: true, borderColor: "#B3B0AD", borderWidth: 1, focusColor: "#118DFF",
     fontFamily: DEFAULT_FONT, fontSize: 10, textColor: "#252423", secondaryColor: "#605E5C",
     accent: "#118DFF", iconColor: "#118DFF",
+    minChars: 1, searchDelay: 400, showClear: true, countWord: "", showTips: true,
+    dateFormat: "dMonY", quickDates: [...QUICK_DATES], showWelcome: true, language: "auto",
 } as CompactOptions);
+/** Format-pane switch for each quick date (Dates card). */
+export const QUICK_DATE_KEYS: Record<QuickDate, string> = { today: "quickToday", last7: "quickLast7", thisMonth: "quickThisMonth", lastMonth: "quickLastMonth", thisYear: "quickThisYear" };
 
 export const COLOUR_KEYS = ["background", "borderColor", "focusColor", "textColor", "secondaryColor", "accent", "iconColor"] as const;
 export type ColourKey = typeof COLOUR_KEYS[number];
@@ -73,13 +97,16 @@ export function compactOptions(input: unknown): CompactOptions {
         typeof v[key] === "number" && Number.isFinite(v[key]) ? Math.round(Math.min(hi, Math.max(lo, v[key] as number))) : d[key] as number;
     const boolean = (key: keyof CompactOptions) => typeof v[key] === "boolean" ? v[key] as boolean : d[key] as boolean;
     const colour = (key: ColourKey) => normaliseColour(v[key]) || d[key];
-    const placeholder = typeof v.placeholder === "string" ? v.placeholder.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 80) : d.placeholder;
+    const text = (key: keyof CompactOptions, max: number) => typeof v[key] === "string" ? (v[key] as string).replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, max) : d[key] as string;
+    const placeholder = text("placeholder", 80);
+    const quick = new Set<QuickDate>(Array.isArray(v.quickDates) ? (v.quickDates as unknown[]).filter((q): q is QuickDate => QUICK_DATES.includes(q as QuickDate)) : QUICK_DATES);
+    for (const q of QUICK_DATES) { const flag = v[QUICK_DATE_KEYS[q]]; if (typeof flag === "boolean") { if (flag) quick.add(q); else quick.delete(q); } }
     return {
         mode: ["contains", "startsWith", "exact"].includes(v.mode as string) ? v.mode as MatchMode : d.mode,
         logic: v.logic === "all" ? "all" : "any",
         ignoreAccents: boolean("ignoreAccents"), autoSearch: boolean("autoSearch"),
         showFieldNames: boolean("showFieldNames"), placeholder,
-        layout: ["auto", "oneRow", "off"].includes(v.layout as string) ? v.layout as OptionsLayout : d.layout,
+        layout: ["auto", "oneRow", "off", "dropdown"].includes(v.layout as string) ? v.layout as OptionsLayout : d.layout,
         showMatch: boolean("showMatch"), showFields: boolean("showFields"), showLogic: boolean("showLogic"),
         showDate: boolean("showDate"), showMore: boolean("showMore"), showCount: boolean("showCount"),
         barHeight: number("barHeight", 28, 52), radius: number("radius", 0, 24), background: colour("background"), shadow: boolean("shadow"),
@@ -87,7 +114,29 @@ export function compactOptions(input: unknown): CompactOptions {
         fontFamily: safeFont(v.fontFamily) || d.fontFamily, fontSize: number("fontSize", 8, 18),
         textColor: colour("textColor"), secondaryColor: colour("secondaryColor"),
         accent: colour("accent"), iconColor: colour("iconColor"),
+        minChars: number("minChars", 1, 5), searchDelay: number("searchDelay", 0, 2000), showClear: boolean("showClear"),
+        countWord: text("countWord", 30), showTips: boolean("showTips"),
+        dateFormat: DATE_FORMATS.includes(v.dateFormat as DateFormat) ? v.dateFormat as DateFormat : d.dateFormat,
+        quickDates: QUICK_DATES.filter(q => quick.has(q)),
+        showWelcome: boolean("showWelcome"),
+        language: v.language === "en" || v.language === "nl" ? v.language : "auto",
     };
+}
+
+/** One-row bar (and dropdown bar): the full count when there is room, the
+ * bare number when the visual is tight (full text on hover), nothing when it
+ * is very narrow so the search text keeps its space. 1.0 hid it below 460 px. */
+export function countLabel(count: number, word: string, lang: Language, width: number): { text: string; full: string } | null {
+    const full = countText(count, word, lang);
+    if (width >= 300 + 8 * full.length) return { text: full, full };
+    if (width >= 260) return { text: count.toLocaleString(lang === "nl" ? "nl-NL" : "en-US"), full };
+    return null;
+}
+/** "10 matches", "1 match", "No matches"; with a word: "10 deliveries", "0 deliveries". */
+export function countText(count: number, word: string, lang: Language): string {
+    const n = count.toLocaleString(lang === "nl" ? "nl-NL" : "en-US");
+    if (word) return `${n} ${word}`;
+    return count === 0 ? t(lang, "count.none") : t(lang, count === 1 ? "count.one" : "count.many", { n });
 }
 
 /** A reader change made in the options row, validated before it is applied. */

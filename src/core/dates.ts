@@ -1,4 +1,5 @@
-import { SearchError, Snapshot, DateFilter, DateCondition } from './types';
+import { SearchError, Snapshot, DateFilter, DateCondition, QuickDate } from './types';
+import { Language, MONTHS as MONTH_NAMES, t } from './i18n';
 /** A calendar day as Power BI shows it ("YYYY-MM-DD"), never a UTC instant.
  *
  * 0.5.3: Power BI hands Date/DateTime cells to a custom visual as JavaScript
@@ -62,7 +63,7 @@ export function normaliseDateFilter(value: unknown): DateFilter | null {
     if (condition==='between') {
         if (!validDay(v.to)) throw new SearchError('date-to','Choose the end date.');
         if (v.from>v.to) throw new SearchError('date-order','The From date must be on or before the To date.');
-        return {fieldId:v.fieldId,condition,from:v.from,to:v.to};
+        return {fieldId:v.fieldId,condition,from:v.from,to:v.to,...(QUICK_DATES.includes(v.preset as QuickDate)?{preset:v.preset as QuickDate}:{})};
     }
     return {fieldId:v.fieldId,condition,from:v.from};
 }
@@ -76,26 +77,83 @@ export function dateMatches(day: string|null, filter: DateFilter): boolean {
         case 'onOrAfter':return day>=filter.from!;
     }
 }
-export function dateLabel(filter: DateFilter): string {
-    if (filter.condition==='blank') return 'No date';
-    if (filter.condition==='between') return `${displayDay(filter.from!,true)} – ${displayDay(filter.to!,true)}`;
-    const prefix=filter.condition==='onOrBefore'?'On/before ':filter.condition==='onOrAfter'?'On/after ':'';
-    return prefix+displayDay(filter.from!,true);
+export function dateLabel(filter: DateFilter, format: DateFormat = 'dMonY', lang: Language = 'en'): string {
+    const f=(day: string)=>formatDay(day,format,lang);
+    if (filter.condition==='blank') return t(lang,'date.blank');
+    if (filter.condition==='between') {
+        const range=`${f(filter.from!)} – ${f(filter.to!)}`;
+        return filter.preset ? `${t(lang,QUICK_KEYS[filter.preset])} (${range})` : range;
+    }
+    if (filter.condition==='onOrBefore') return t(lang,'date.onBeforePrefix',{date:f(filter.from!)});
+    if (filter.condition==='onOrAfter') return t(lang,'date.onAfterPrefix',{date:f(filter.from!)});
+    return f(filter.from!);
 }
 /** Short chip text as drawn in the approved mock ("8 Oct 2026", "1–31 Oct").
  * 0.5.2 always printed both full dates ("1 Oct 2026 – 31 Oct 2026"), which
  * the slim bar truncated. The year is omitted from a range only when the whole
  * range lies in the current year. dateLabel() keeps the full form for tooltips
- * and screen readers. */
-export function compactDateLabel(filter: DateFilter, today: string = todayDay()): string {
-    if (filter.condition!=='between' || !validDay(filter.from) || !validDay(filter.to)) return dateLabel(filter);
-    const months=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+ * and screen readers. 1.1.0: a quick date shows its name ("This month"); the
+ * numeric formats (20-12-2026, 2026-12-20) show both full dates. */
+export function compactDateLabel(filter: DateFilter, today: string = todayDay(), format: DateFormat = 'dMonY', lang: Language = 'en'): string {
+    if (filter.preset && filter.condition==='between') return t(lang,QUICK_KEYS[filter.preset]);
+    if (filter.condition!=='between' || !validDay(filter.from) || !validDay(filter.to)) return dateLabel(filter,format,lang);
+    if (format!=='dMonY') return `${formatDay(filter.from,format,lang)} – ${formatDay(filter.to,format,lang)}`;
+    const months=MONTH_NAMES[lang];
     const [fy,fm,fd]=filter.from.split('-').map(Number),[ty,tm,td]=filter.to.split('-').map(Number);
-    if (fy!==ty) return `${displayDay(filter.from,true)} – ${displayDay(filter.to,true)}`;
+    if (fy!==ty) return `${formatDay(filter.from,format,lang)} – ${formatDay(filter.to,format,lang)}`;
     const year=String(fy)===today.slice(0,4)?'':` ${fy}`;
     if (filter.from===filter.to) return `${fd} ${months[fm-1]}${year}`;
     if (fm===tm) return `${fd}–${td} ${months[fm-1]}${year}`;
     return `${fd} ${months[fm-1]} – ${td} ${months[tm-1]}${year}`;
+}
+
+// ---------- 1.1.0 date formats and quick dates ----------
+/** How dates are written in the visual: 20 Dec 2026, 20-12-2026 or 2026-12-20. */
+export type DateFormat = 'dMonY' | 'dmy' | 'ymd';
+export const DATE_FORMATS: readonly DateFormat[] = ['dMonY','dmy','ymd'];
+export function formatDay(day: string, format: DateFormat = 'dMonY', lang: Language = 'en'): string {
+    if (!validDay(day)) return day;
+    const [y,m,d]=day.split('-');
+    if (format==='dmy') return `${d}-${m}-${y}`;
+    if (format==='ymd') return day;
+    return `${Number(d)} ${MONTH_NAMES[lang][Number(m)-1]} ${y}`;
+}
+/** 1.1.1 one-box range for narrow rows: "1 Jan – 31 Dec 2026" when both days
+ * are in the same year (20 Dec 2026 format), otherwise both full dates. */
+export function rangeText(from: string, to: string, format: DateFormat = 'dMonY', lang: Language = 'en'): string {
+    if (format === 'dMonY' && validDay(from) && validDay(to) && from.slice(0, 4) === to.slice(0, 4)) {
+        const [, fm, fd] = from.split('-').map(Number);
+        return `${fd} ${MONTH_NAMES[lang][fm - 1]} – ${formatDay(to, format, lang)}`;
+    }
+    return `${formatDay(from, format, lang)} – ${formatDay(to, format, lang)}`;
+}
+/** Reads a typed range back into two days; "1 Jan – 31 Dec 2026" takes the
+ * year of the second date. Returns null when either side is not a date. */
+export function parseRangeText(text: string): { from: string; to: string } | null {
+    const parts = text.split(/\s*[–—]\s*|\s+-\s+|\s+(?:to|tot|t\/m)\s+/i);
+    if (parts.length !== 2) return null;
+    const to = parseDayText(parts[1]);
+    if (!to) return null;
+    const from = parseDayText(parts[0]) || parseDayText(`${parts[0].trim()} ${to.slice(0, 4)}`);
+    return from ? { from, to } : null;
+}
+/** An example date for "Type it like …" hints, in the chosen format. */
+export function formatExample(format: DateFormat = 'dMonY', lang: Language = 'en'): string { return formatDay('2026-10-08',format,lang); }
+export const QUICK_DATES: readonly QuickDate[] = ['today','last7','thisMonth','lastMonth','thisYear'];
+export const QUICK_KEYS = { today:'quick.today', last7:'quick.last7', thisMonth:'quick.thisMonth', lastMonth:'quick.lastMonth', thisYear:'quick.thisYear' } as const;
+function lastDayOfMonth(y: number, m: number): number { return new Date(Date.UTC(y, m, 0)).getUTCDate(); }
+const pad=(n: number)=>String(n).padStart(2,'0');
+/** The calendar days a quick date covers, counted from `today` (local day). */
+export function quickRange(preset: QuickDate, today: string = todayDay()): { from: string; to: string } {
+    if (!validDay(today)) throw new SearchError('date','Invalid calendar day.');
+    const [y,m]=today.split('-').map(Number);
+    switch (preset) {
+        case 'today': return { from: today, to: today };
+        case 'last7': return { from: shiftDay(today,-6), to: today };
+        case 'thisMonth': return { from: `${y}-${pad(m)}-01`, to: `${y}-${pad(m)}-${pad(lastDayOfMonth(y,m))}` };
+        case 'lastMonth': { const py=m===1?y-1:y, pm=m===1?12:m-1; return { from: `${py}-${pad(pm)}-01`, to: `${py}-${pad(pm)}-${pad(lastDayOfMonth(py,pm))}` }; }
+        case 'thisYear': return { from: `${y}-01-01`, to: `${y}-12-31` };
+    }
 }
 export interface DateCatalogue { fieldId:string; days:string[]; blanks:number; complete:boolean; }
 export function availableDates(snapshot: Snapshot | null): DateCatalogue[] {

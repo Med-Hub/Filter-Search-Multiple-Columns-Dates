@@ -17,3 +17,6 @@ export function InfoIcon() { return <Svg><circle cx="12" cy="12" r="8.5"/><path 
 export function AlertIcon() { return <Svg><path d="M12 4 2.8 19.5h18.4L12 4Z"/><path d="M12 10v4.5M12 17.2v.1"/></Svg>; }
 export function ResetIcon() { return <Svg><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3L4.5 9"/><path d="M4.5 4.5V9H9"/></Svg>; }
 export function MoreIcon() { return <Svg><circle cx="6" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="18" cy="12" r="1.2"/></Svg>; }
+export function HelpIcon() { return <Svg><circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.4a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.2-2.4 3.7M12 16.9v.1"/></Svg>; }
+export function ChevronRightIcon() { return <Svg className="ff-chev"><path d="m10 7 5 5-5 5"/></Svg>; }
+export function KeyIcon() { return <Svg><circle cx="8" cy="15" r="4"/><path d="m11 12 8-8M16 7l2 2M14 9l2 2"/></Svg>; }

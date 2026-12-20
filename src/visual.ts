@@ -24,7 +24,9 @@ import type powerbi from "powerbi-visuals-api";
 import * as React from "react";
 import * as ReactDOM from "react-dom";
 import { FormattingSettingsService } from "powerbi-visuals-utils-formattingmodel";
-import { VisualFormattingSettingsModel, readCompactOptions, applyThemeDefaults } from "./settings";
+import { VisualFormattingSettingsModel, readCompactOptions, applyThemeDefaults, localiseFormatting } from "./settings";
+import { Language, resolveLanguage, t } from "./core/i18n";
+import { SetupSteps, setupSteps } from "./core/setup";
 import { CompactOptions, COMPACT_DEFAULTS, SEARCH_OPTION_KEYS, SearchPreferences, SettingsResult, settingsResult, withSearchPreferences } from "./core/compactOptions";
 import { availableDates, DateCatalogue } from "./core/dates";
 import { prepareSearch } from "./core/matcher";
@@ -74,6 +76,8 @@ export class Visual implements powerbi.extensibility.visual.IVisual {
     private formatDefaults: CompactOptions = { ...COMPACT_DEFAULTS };
     private searchPreferences: SearchPreferences = {};
     private matchCount: number | null = null;
+    /** 1.1.1: items searched and not found for a pasted list. */
+    private listInfo: { terms: number; missing: string[] } | null = null;
     private destroyed = false;
     private message = "";
     private readonly loader: DataLoader;
@@ -84,14 +88,19 @@ export class Visual implements powerbi.extensibility.visual.IVisual {
     private readonly contextMenu: (event: MouseEvent) => void;
     private warmTimer?: ReturnType<typeof setTimeout>;
     private dateCache: { snapshot: Snapshot | null; catalogues: DateCatalogue[] } = { snapshot: null, catalogues: [] };
+    /** 1.1.0: reader language and the welcome-screen steps (null once the wells are complete). */
+    private lang: Language = "en";
+    private readonly localization?: powerbi.extensibility.ILocalizationManager;
+    private setup: SetupSteps | null = setupSteps({ search: [], dates: [], issues: [] });
     constructor(options?: VisualConstructorOptions) {
         if (!options?.host || !options.element) throw new Error("FieldFind requires host and element options.");
         this.host = options.host; this.target = options.element;
         this.rendering = new RenderLifecycle(this.host.eventService);
         this.theme = readTheme(this.host.colorPalette);
+        try { this.localization = this.host.createLocalizationManager(); } catch { this.localization = undefined; }
         this.dateLicence = new DateLicence(DATE_PRO_SERVICE_ID, licenceTransport(this.host), () => {
             if (this.destroyed) return;
-            if (this.licenceNotice) this.licenceNotice = licenceMessage(this.dateLicence.state, this.host.locale);
+            if (this.licenceNotice) this.licenceNotice = licenceMessage(this.dateLicence.state, this.licenceLocale());
             // Do not change the draft, selected fields, date, caret or report filter.
             this.render();
         });
@@ -133,7 +142,19 @@ export class Visual implements powerbi.extensibility.visual.IVisual {
         }
         this.formatDefaults = defaults;
         this.options = withSearchPreferences(defaults, this.searchPreferences);
+        this.lang = resolveLanguage(defaults.language, this.host.locale);
+        localiseFormatting(this.settings, this.lang);
     }
+    /** Field-well names from the visual's string resources (Power BI's own
+     * language), so the welcome steps match the wells; our text when the
+     * author picked a language or the host has none. */
+    private roleName(key: string, fallback: string): string {
+        if (this.formatDefaults.language !== "auto" || !this.localization) return fallback;
+        try { const name = this.localization.getDisplayName(key); return name && name !== key ? name : fallback; } catch { return fallback; }
+    }
+    /** Licence notes follow Power BI's language (they also exist in French and
+     * Arabic) unless the author chose English or Dutch under Format › Help. */
+    private licenceLocale(): string { return this.formatDefaults.language === "auto" ? this.host.locale : this.lang; }
     public update(options: VisualUpdateOptions): void {
         if (this.destroyed) return;
         const completion = this.rendering.begin(options);
@@ -148,12 +169,15 @@ export class Visual implements powerbi.extensibility.visual.IVisual {
                 const bindings=readBindings((dataView?.table?.columns || dataView?.metadata?.columns || []) as import("./powerbi/fieldResolver").ColumnMetadata[]);
                 this.fields=bindings.search.map(f=>f.field);this.dateFields=bindings.dates.map(f=>f.field);
                 this.notices=bindingNotices(bindings);
+                // 1.1.0: until a key plus a search or date column are added, show the welcome steps.
+                const steps=setupSteps(bindings);
+                this.setup=dataView?.table&&steps.complete?null:steps;
             }
             // Resize/style-only updates may legitimately omit dataViews. They must
             // not erase the current setup, draft, complete candidate set or errors.
             if (fresh || (!this.hasData && dataView?.table)) {
                 this.hasError = false;
-                if (!dataView?.table) {
+                if (!dataView?.table || this.setup) {
                     this.hasData = false; this.bindingSignature = ""; this.matchCount = null;
                     this.loader.reset();
                     this.controller.invalidate(SETUP_MESSAGE);
@@ -174,7 +198,7 @@ export class Visual implements powerbi.extensibility.visual.IVisual {
                     this.controller.ingest(snapshot, fresh);
                     if (!snapshot.complete && snapshot.rows.length >= LIMITS.rows) {
                         this.loader.reset(); this.hasError = true;
-                        this.controller.invalidate("More candidate rows exist than the prototype permits. Search has not been applied.");
+                        this.controller.invalidate(`This visual searches at most ${LIMITS.rows.toLocaleString("en-US")} records. Filter the page first or use a smaller table. Search has not been applied.`);
                     } else this.loader.receive(snapshot.rows.length, snapshot.complete, newContext);
                 }
                 this.message = this.controller.message;
@@ -253,6 +277,7 @@ export class Visual implements powerbi.extensibility.visual.IVisual {
                 this.pendingQuery=null;
                 const result=this.controller.submit(query);
                 this.matchCount=result?result.keys.length:null;
+                this.listInfo=result?.terms?{terms:result.terms,missing:result.missing||[]}:null;
                 this.message=this.controller.message;this.hasError=false;
             } else if(this.controller.needsRefresh || this.controller.waitingForData || this.hasData){
                 this.pendingQuery=query;this.matchCount=null;
@@ -274,7 +299,7 @@ export class Visual implements powerbi.extensibility.visual.IVisual {
         if(this.drainTimer!==undefined){clearTimeout(this.drainTimer);this.drainTimer=undefined;}
         if (this.destroyed || !this.interactionsAllowed) return false;
         let succeeded = false;
-        try { this.controller.clear(); succeeded = true; this.message = this.controller.message; this.hasError = false; this.matchCount = null; }
+        try { this.controller.clear(); succeeded = true; this.message = this.controller.message; this.hasError = false; this.matchCount = null; this.listInfo = null; }
         catch { this.hasError = true; this.message = "Power BI could not clear this search. Try again."; }
         if (succeeded) { this.licenceNotice = ""; void this.dateLicence.clearNotification(); }
         this.render(); return succeeded;
@@ -283,12 +308,12 @@ export class Visual implements powerbi.extensibility.visual.IVisual {
      * We never infer entitlement from the filter, record data or author mode. */
     private authorizeDateQuery(query: Query): void {
         if (!query.date) { this.licenceNotice = ""; void this.dateLicence.clearNotification(); return; }
-        if (!this.requestDateAccess()) throw new SearchError('date-licence', licenceMessage(this.dateLicence.state, this.host.locale));
+        if (!this.requestDateAccess()) throw new SearchError('date-licence', licenceMessage(this.dateLicence.state, this.licenceLocale()));
     }
     private requestDateAccess(): boolean {
         if (this.destroyed || !this.interactionsAllowed) return false;
         if (this.dateLicence.allowed) { this.licenceNotice = ""; return true; }
-        const message = licenceMessage(this.dateLicence.state, this.host.locale);
+        const message = licenceMessage(this.dateLicence.state, this.licenceLocale());
         // Missing paid licence: Microsoft's banner ONLY, not our own paywall UI.
         // Pending/offline/unsupported/test-config cases are technical notes, not a sales prompt.
         this.licenceNotice = this.dateLicence.state === 'unlicensed' ? "" : message;
@@ -315,9 +340,10 @@ export class Visual implements powerbi.extensibility.visual.IVisual {
         if (!this.hasData) return { kind: "setup", message: SETUP_MESSAGE };
         // Another slicer changed this visual's records, or Power BI restored a
         // filter whose text FieldFind does not know: say so and offer the fix.
+        const L = this.lang;
         if (this.controller.needsRefresh) return this.controller.applied
-            ? { kind: "refresh", label: "Data changed", action: "Refresh", message: "The report data changed after this search. Refresh to search the current records; until then the previous filter stays applied." }
-            : { kind: "refresh", label: "Saved filter", action: "Clear", message: "A FieldFind filter is active, but its search text was not saved with the report. Clear it, or type a new search." };
+            ? { kind: "refresh", label: t(L, "status.dataChanged"), action: t(L, "status.refresh"), message: "The report data changed after this search. Refresh to search the current records; until then the previous filter stays applied." }
+            : { kind: "refresh", label: t(L, "status.savedFilter"), action: t(L, "status.clear"), message: "A filter from this search box is active, but its search text was not saved with the report. Clear it, or type a new search." };
         if (!this.controller.canSearch) return { kind: "loading", message: "Loading records…" };
         return { kind: "ok", message: "" };
     }
@@ -328,8 +354,11 @@ export class Visual implements powerbi.extensibility.visual.IVisual {
         ReactDOM.render(React.createElement(TextSearchSlicer, {
             fields: this.fields, dateFields: this.dateFields, catalogues: this.catalogues(),
             options: this.options, defaults: this.formatDefaults, theme: this.theme, width: this.viewport.width, height: this.viewport.height,
+            lang: this.lang, setup: this.setup && this.formatDefaults.showWelcome && !this.controller.hasFilter ? this.setup : null,
+            roles: { key: this.roleName("Role_RecordKey", t(this.lang, "welcome.keyTitle")), search: this.roleName("Role_SearchFields", t(this.lang, "welcome.searchTitle")) },
             status, notices: this.licenceNotice ? [...this.notices, this.licenceNotice] : this.notices, matchCount: status.kind === "ok" && this.controller.applied ? this.matchCount : null,
             canSearch: this.controller.canSearch, applied: this.controller.applied, hasActiveFilter: this.controller.hasFilter,
+            listInfo: status.kind === "ok" && this.controller.applied && this.matchCount !== null ? this.listInfo : null,
             canRetryLoading: this.loader.canRetry || this.controller.needsRefresh, interactionsAllowed: this.interactionsAllowed,
             onApply: query => this.apply(query), onClear: () => this.clear(), onSaveSettings: result => this.saveSettings(result), onRetry: query => this.retry(query), onDateAccess: () => this.requestDateAccess(),
         }), this.target, done);

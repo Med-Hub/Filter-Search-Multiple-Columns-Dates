@@ -1,7 +1,7 @@
 {
   "name": "fieldfind-scope",
   "description": "Search text and numbers across columns. Add licensed date filtering with Date Filter Pro.",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "private": true,
   "license": "MIT",
   "engines": {
@@ -47,9 +47,9 @@
     "@types/react-dom": "18.2.7",
     "typescript": "5.9.3",
     "powerbi-visuals-tools": "7.2.1",
-    "eslint": "10.12.0",
+    "eslint": "10.17.0",
     "eslint-plugin-powerbi-visuals": "1.1.1",
-    "@typescript-eslint/parser": "8.71.1",
+    "@typescript-eslint/parser": "8.76.0",
     "globals": "17.13.0",
     "jszip": "3.10.2"
   },
@@ -57,6 +57,6 @@
     "sockjs@0.3.24": {
       "uuid": "11.1.1"
     },
-    "minimatch@10.2.6": "11.0.1"
+    "websocket-driver": "0.8.3"
   }
 }

@@ -1,0 +1,8 @@
+{
+  "Role_RecordKey": "Record key",
+  "Role_RecordKey_Description": "Eén unieke ID per rij, zoals een order- of leveringsnummer. Tekst of hele getallen.",
+  "Role_SearchFields": "Zoekvelden",
+  "Role_SearchFields_Description": "Tot 10 tekst- of getalkolommen uit dezelfde tabel als de Record key. Een gewone datumkolom hier wordt een datumfilter.",
+  "Role_DateFields": "Datumvelden (optioneel)",
+  "Role_DateFields_Description": "Date Filter Pro: voeg de datumkolom zelf toe, niet de hiërarchie Jaar / Kwartaal / Maand / Dag."
+}

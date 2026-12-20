@@ -1,0 +1,8 @@
+{
+  "Role_RecordKey": "Record key",
+  "Role_RecordKey_Description": "One unique ID per row, such as an order or delivery number. Text or whole numbers.",
+  "Role_SearchFields": "Search fields",
+  "Role_SearchFields_Description": "Up to 10 text or number columns from the same table as the Record key. A plain date column here becomes a date filter.",
+  "Role_DateFields": "Date fields (optional)",
+  "Role_DateFields_Description": "Date Filter Pro: add the date column itself, not its Year / Quarter / Month / Day hierarchy."
+}

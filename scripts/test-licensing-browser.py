@@ -27,7 +27,7 @@ def generate(folder,fixture,boot):
     return html.read_text()
 
 with tempfile.TemporaryDirectory() as folder, sync_playwright() as pw:
-    browser=pw.chromium.launch(executable_path='/usr/bin/chromium',headless=True,args=['--no-sandbox','--disable-dev-shm-usage'])
+    browser=pw.chromium.launch(executable_path=os.environ.get('FF_CHROMIUM','/usr/bin/chromium'),headless=True,args=['--no-sandbox','--disable-dev-shm-usage'])
     def setup(fixture=True,boot='',height=76,wait=80):
         global page
         if page:page.close()

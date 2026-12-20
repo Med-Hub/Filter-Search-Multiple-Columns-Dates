@@ -23,7 +23,7 @@ export function readSnapshot(table: InputTable, segmented: boolean): Snapshot {
         const issue=binding.issues[0];
         throw new SearchError(issue?.code||"fields",issue?.message||"Add at least one Text/Number search column or a plain Date column.");
     }
-    if (table.rows.length > LIMITS.rows) throw new SearchError("row-limit", `The prototype permits at most ${LIMITS.rows.toLocaleString()} candidate rows.`);
+    if (table.rows.length > LIMITS.rows) throw new SearchError("row-limit", `This visual searches at most ${LIMITS.rows.toLocaleString("en-US")} records. Filter the page first or use a smaller table. Search has not been applied.`);
     let characters = 0;
     let keyType: string | undefined;
     const rows: Candidate[] = table.rows.map(row => {
@@ -48,7 +48,7 @@ export function readSnapshot(table: InputTable, segmented: boolean): Snapshot {
             return text;
         });
         const dates=dateIndices.map(i=>{const day=hostDay(row[i]);characters+=day?.length||0;return day;});
-        if (characters > LIMITS.textCharacters) throw new SearchError("text-limit", "Too much text for this prototype. Reduce the candidate table.");
+        if (characters > LIMITS.textCharacters) throw new SearchError("text-limit", "There is too much text to search. Use fewer or shorter columns.");
         return { key, values, ...(dateFields.length?{dates}:{}) };
     });
     return { fields, ...(dateFields.length?{dateFields}:{}), keyTarget, rows, complete: !segmented };

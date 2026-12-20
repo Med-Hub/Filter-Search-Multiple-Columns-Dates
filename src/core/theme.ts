@@ -117,8 +117,12 @@ export function lookTokens(o: CompactOptions, t: ThemeColours): Record<string, s
         "--ff-on-accent": textOnAccent(accent, hc?.background),
         "--ff-soft": soft,
         "--ff-accent-soft": accentSoft,
+        // 1.1.1: the faint tint of the open one-row options.
+        "--ff-accent-faint": hc ? bg : mix(accent, bg, isDark(bg) ? 0.16 : 0.06),
         "--ff-divider": hc ? fg : mix(o.borderShow ? border : t.tertiary, bg, 0.6),
         "--ff-error": hc ? hc.foreground : readable(t.negative, bg, 4.5, errorFallback),
+        // 1.1.0: set-up notes that do not stop searching (amber, 4.5:1).
+        "--ff-warn": hc ? hc.foreground : readable(isDark(bg) ? "#FFC83D" : "#8A5300", bg, 4.5, fg),
         "--ff-font": o.fontFamily,
         "--ff-size": `${fontPx}px`,
         "--ff-size-sm": `${Math.max(10, Math.round(fontPx * 0.92 * 10) / 10)}px`,

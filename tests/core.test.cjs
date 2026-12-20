@@ -43,7 +43,7 @@ test('A nonempty query cannot search incomplete data',()=>{const s=fixture();s.c
 test('At least one field must remain enabled',()=>errorCode(()=>search(fixture(),q('billy',{fieldIds:[]})),'scope'));
 test('Unknown field IDs are rejected',()=>errorCode(()=>search(fixture(),q('billy',{fieldIds:['missing']})),'scope'));
 test('Unknown search mode is rejected',()=>errorCode(()=>normaliseQuery(q('x',{mode:'regex'})),'mode'));
-test('Long queries are rejected',()=>errorCode(()=>normaliseQuery(q('x'.repeat(513))),'query-length'));
+test('Long queries are rejected (1.1.1: limit raised to 10,000 for pasted lists)',()=>errorCode(()=>normaliseQuery(q('x'.repeat(10001))),'query-length'));
 test('Inconsistent values for the same record key are rejected',()=>{const s=fixture();s.rows.push({key:1,values:['1','Different','Supplier','HFB1']});errorCode(()=>search(s,q()),'duplicate-key');});
 test('Identical repeated records yield one result per key',()=>{const s=fixture();s.rows.push(s.rows[0]);assert.equal(search(s,q()).keys.filter(k=>k===1).length,1);});
 for(const key of [null,'',NaN,Infinity,{},true]) test(`Invalid key ${String(key)} is rejected`,()=>{const s=fixture();s.rows[0].key=key;errorCode(()=>search(s,q()),'key');});
