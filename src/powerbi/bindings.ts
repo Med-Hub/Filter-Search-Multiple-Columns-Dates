@@ -5,10 +5,10 @@
  * non-blocking notice and that column is skipped or rerouted. */
 import { ColumnTarget, SearchError, SearchField, LIMITS } from '../core/types';
 import { ColumnMetadata, resolveTarget, fieldId } from './fieldResolver';
-export interface BindingIssue { field: string; role: string; code: string; message: string; }
+export interface BindingIssue { field: string; role: string; code: string; message: string; /** 1.1.0: the date column a hierarchy level came from. */ source?: string; }
 export interface IndexedField { index: number; field: SearchField; }
 export interface Bindings {
-    keyIndex: number; keyTarget?: ColumnTarget; keyError?: SearchError;
+    keyIndex: number; keyTarget?: ColumnTarget; keyError?: SearchError; keyName?: string;
     search: IndexedField[]; dates: IndexedField[]; issues: BindingIssue[];
 }
 /** Do not classify an ordinary column called Year as a hierarchy. Only use
@@ -20,6 +20,20 @@ export function isHierarchyColumn(column: ColumnMetadata): boolean {
     return /^(LocalDateTable_|DateTableTemplate_)/i.test(source) ||
         /(?:^|\.)LocalDateTable_[\w-]+\./i.test(column.queryName || '') ||
         /\.Date Hierarchy\./i.test(column.queryName || '');
+}
+/** 1.1.0: the date column a Year/Quarter/Month/Day level belongs to, read
+ * from Power BI's query name ("Table.Column.Variation.Date Hierarchy.Year" or
+ * "Table.Column.Date Hierarchy.Year"); "" when it cannot be told. */
+export function hierarchySource(column: ColumnMetadata): string {
+    const m = /^[^.]+\.(.+?)(?:\.Variation)?\.Date Hierarchy\.[^.]+$/.exec(column.queryName || '');
+    return m ? m[1] : '';
+}
+/** Names the well the column is in: a date can be dropped in either. */
+function hierarchyMessage(source: string, levels: readonly string[], well: string): string {
+    const list = levels.join(', ');
+    return source
+        ? `“${source}” was added as ${list}. In ${well}, click the arrow next to it and choose ${source}. Text search works meanwhile.`
+        : `A date column was added as ${list}. In ${well}, click the arrow next to it and choose the date column itself. Text search works meanwhile.`;
 }
 function searchable(col: ColumnMetadata): boolean {
     return !col.isMeasure && !col.type?.bool && !!(col.type?.text || col.type?.numeric || col.type?.integer);
@@ -33,7 +47,7 @@ export function readBindings(input: readonly ColumnMetadata[] | undefined): Bind
         out.keyIndex=keyIndices[0]; const meta=columns[out.keyIndex];
         try {
             if(isHierarchyColumn(meta)||meta.type?.dateTime||meta.type?.bool) throw new SearchError('key-role','Record key must be a plain Text or Number column, not a date or hierarchy.');
-            out.keyTarget=resolveTarget(meta);
+            out.keyTarget=resolveTarget(meta); out.keyName=meta.displayName;
         } catch(error) {out.keyError=error instanceof SearchError?error:new SearchError('key-target','Cannot resolve the Record key.');}
     }
     const seenSearch=new Set<string>(),seenDate=new Set<string>();
@@ -42,9 +56,9 @@ export function readBindings(input: readonly ColumnMetadata[] | undefined): Bind
         const col=columns[index]; if(!col?.roles?.fields&&!col?.roles?.dates) continue;
         const role=col.roles.dates&&!col.roles.fields?'Date fields':'Search fields';
         try {
-            if(isHierarchyColumn(col)) throw new SearchError('date-hierarchy',`“${col.displayName}” is a date hierarchy level and is ignored. Use the plain date column instead.`);
+            if(isHierarchyColumn(col)) { out.issues.push({field:col.displayName,role,code:'date-hierarchy',message:'',source:hierarchySource(col)}); continue; }
             const target=resolveTarget(col);
-            if(out.keyTarget&&target.table!==out.keyTarget.table) throw new SearchError('same-table',`“${col.displayName}” is from another table than Record key and is ignored.`);
+            if(out.keyTarget&&target.table!==out.keyTarget.table) throw new SearchError('same-table',`“${col.displayName}” comes from another table than the Record key and is ignored. Use columns from one table.`);
             const field={...target,id:fieldId(target),displayName:col.displayName};
             // A plain Date in either well is a date filter, NEVER searched as
             // separate Year/Quarter/Month/Day cells or coerced into a text ID.
@@ -68,6 +82,10 @@ export function readBindings(input: readonly ColumnMetadata[] | undefined): Bind
             issue(col,role,err.code,err.message);
         }
     }
+    // One message per date column (and well) for all of its hierarchy levels.
+    const levels=new Map<string,string[]>(),group=(i: BindingIssue)=>(i.source||'')+'\u0000'+i.role;
+    for(const i of out.issues)if(i.code==='date-hierarchy'){const list=levels.get(group(i))||[];if(!list.includes(i.field))list.push(i.field);levels.set(group(i),list);}
+    for(const i of out.issues)if(i.code==='date-hierarchy')i.message=hierarchyMessage(i.source||'',levels.get(group(i))||[i.field],i.role);
     if(out.search.length>LIMITS.fields){
         for(const extra of out.search.splice(LIMITS.fields)) out.issues.push({field:extra.field.displayName,role:'Search fields',code:'fields',message:`Only the first ${LIMITS.fields} search fields are used; “${extra.field.displayName}” is ignored.`});
     }
@@ -78,6 +96,6 @@ export function readBindings(input: readonly ColumnMetadata[] | undefined): Bind
 }
 /** Non-blocking notices about the field wells, one per line. */
 export function bindingMessage(bindings: Bindings): string {
-    return bindings.issues.length ? bindings.issues.map(i=>i.message).join('\n') : '';
+    return bindingNotices(bindings).join('\n');
 }
-export function bindingNotices(bindings: Bindings): string[] { return bindings.issues.map(i=>i.message); }
+export function bindingNotices(bindings: Bindings): string[] { return [...new Set(bindings.issues.map(i=>i.message))]; }

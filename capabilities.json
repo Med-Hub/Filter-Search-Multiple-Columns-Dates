@@ -1,7 +1,8 @@
 {
   "dataRoles": [
     {
-      "displayName": "Record key (prototype)",
+      "displayName": "Record key",
+      "displayNameKey": "Role_RecordKey",
       "name": "recordKey",
       "kind": "Grouping",
       "requiredTypes": [
@@ -14,19 +15,25 @@
         {
           "integer": true
         }
-      ]
+      ],
+      "description": "One unique ID per row, such as an order or delivery number. Text or whole numbers.",
+      "descriptionKey": "Role_RecordKey_Description"
     },
     {
       "displayName": "Search fields",
+      "displayNameKey": "Role_SearchFields",
       "name": "fields",
       "kind": "Grouping",
-      "description": "Text and numbers are searched. A plain Date/DateTime column appears in the Date tab. Use the column rather than its hierarchy."
+      "description": "Up to 10 text or number columns from the same table as the Record key. A plain date column here becomes a date filter.",
+      "descriptionKey": "Role_SearchFields_Description"
     },
     {
       "displayName": "Date fields (optional)",
+      "displayNameKey": "Role_DateFields",
       "name": "dates",
       "kind": "Grouping",
-      "description": "Choose the plain Date/DateTime column, not Year/Quarter/Month/Day. A Date column can also be dropped in Search fields."
+      "description": "Date Filter Pro: add the date column itself, not its Year / Quarter / Month / Day hierarchy.",
+      "descriptionKey": "Role_DateFields_Description"
     }
   ],
   "dataViewMappings": [
@@ -37,22 +44,9 @@
             "max": 1
           },
           "fields": {
-            "min": 1,
             "max": 10
           },
           "dates": {
-            "max": 5
-          }
-        },
-        {
-          "recordKey": {
-            "max": 1
-          },
-          "fields": {
-            "max": 10
-          },
-          "dates": {
-            "min": 1,
             "max": 5
           }
         }
@@ -149,6 +143,16 @@
           "type": {
             "bool": true
           }
+        },
+        "minChars": {
+          "type": {
+            "numeric": true
+          }
+        },
+        "searchDelay": {
+          "type": {
+            "numeric": true
+          }
         }
       }
     },
@@ -160,15 +164,19 @@
             "enumeration": [
               {
                 "value": "auto",
-                "displayName": "Second row (when there is room)"
+                "displayName": "Second row"
               },
               {
                 "value": "oneRow",
-                "displayName": "Behind an options button"
+                "displayName": "Options button"
               },
               {
                 "value": "off",
                 "displayName": "Hidden"
+              },
+              {
+                "value": "dropdown",
+                "displayName": "Dropdown"
               }
             ]
           }
@@ -201,6 +209,21 @@
         "showCount": {
           "type": {
             "bool": true
+          }
+        },
+        "showClear": {
+          "type": {
+            "bool": true
+          }
+        },
+        "showTips": {
+          "type": {
+            "bool": true
+          }
+        },
+        "countWord": {
+          "type": {
+            "text": true
           }
         }
       }
@@ -323,6 +346,82 @@
                 "color": true
               }
             }
+          }
+        }
+      }
+    },
+    "dates": {
+      "displayName": "Dates",
+      "properties": {
+        "dateFormat": {
+          "type": {
+            "enumeration": [
+              {
+                "value": "dMonY",
+                "displayName": "20 Dec 2026"
+              },
+              {
+                "value": "dmy",
+                "displayName": "20-12-2026"
+              },
+              {
+                "value": "ymd",
+                "displayName": "2026-12-20"
+              }
+            ]
+          }
+        },
+        "quickToday": {
+          "type": {
+            "bool": true
+          }
+        },
+        "quickLast7": {
+          "type": {
+            "bool": true
+          }
+        },
+        "quickThisMonth": {
+          "type": {
+            "bool": true
+          }
+        },
+        "quickLastMonth": {
+          "type": {
+            "bool": true
+          }
+        },
+        "quickThisYear": {
+          "type": {
+            "bool": true
+          }
+        }
+      }
+    },
+    "help": {
+      "displayName": "Help",
+      "properties": {
+        "showWelcome": {
+          "type": {
+            "bool": true
+          }
+        },
+        "language": {
+          "type": {
+            "enumeration": [
+              {
+                "value": "auto",
+                "displayName": "Follow Power BI"
+              },
+              {
+                "value": "en",
+                "displayName": "English"
+              },
+              {
+                "value": "nl",
+                "displayName": "Nederlands"
+              }
+            ]
           }
         }
       }

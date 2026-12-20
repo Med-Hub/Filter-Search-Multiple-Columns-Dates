@@ -1,6 +1,6 @@
 import { Candidate, Query, SearchError, Snapshot, SearchResult, LIMITS, RecordKey, SearchField } from "./types";
 import { dateMatches, validDay } from "./dates";
-import { fold, normaliseQuery } from "./query";
+import { fold, listTerms, normaliseQuery } from "./query";
 export function keyToken(key: RecordKey): string { return JSON.stringify([typeof key, key]); }
 export function validKey(value: unknown): value is RecordKey {
     return (typeof value === "string" && value.trim().length > 0) ||
@@ -13,7 +13,7 @@ function inspectSnapshot(snapshot: Snapshot): { tokens: string[]; unique: number
     if (!snapshot.complete) throw new SearchError("incomplete", "Still loading records. Search has not been applied.");
     if ((!snapshot.fields.length && !(snapshot.dateFields?.length)) || snapshot.fields.length > LIMITS.fields || (snapshot.dateFields?.length||0)>LIMITS.dateFields) throw new SearchError("fields", `Add between 1 and ${LIMITS.fields} searchable text fields.`);
     if (!snapshot.keyTarget.table || !snapshot.keyTarget.column) throw new SearchError("key-target", "Add a unique Record key field.");
-    if (snapshot.rows.length > LIMITS.rows) throw new SearchError("row-limit", `The prototype is limited to ${LIMITS.rows.toLocaleString()} candidate rows. Search has not been applied.`);
+    if (snapshot.rows.length > LIMITS.rows) throw new SearchError("row-limit", `This visual searches at most ${LIMITS.rows.toLocaleString("en-US")} records. Filter the page first or use a smaller table. Search has not been applied.`);
     const ids = new Set<string>();
     for (const f of [...snapshot.fields,...(snapshot.dateFields||[])]) {
         if (!f.id || !f.column || f.table !== snapshot.keyTarget.table || ids.has(f.id)) throw new SearchError("schema", "Use distinct search fields and a record key from the same table.");
@@ -31,7 +31,7 @@ function inspectSnapshot(snapshot: Snapshot): { tokens: string[]; unique: number
         }
         for (const day of row.dates || []) { if (day!==null && !validDay(day)) throw new SearchError("date-value","A date is invalid."); chars+=day?.length||0; }
         chars += String(row.key).length;
-        if (chars > LIMITS.textCharacters) throw new SearchError("text-limit", "Too much text for this prototype. Reduce the candidate table.");
+        if (chars > LIMITS.textCharacters) throw new SearchError("text-limit", "There is too much text to search. Use fewer or shorter columns.");
         const token = keyToken(row.key);
         const previous = seen.get(token);
         if (previous && (previous.values.some((value, i) => value !== row.values[i]) || (previous.dates||[]).some((day,i)=>day!==row.dates?.[i]))) throw new SearchError("duplicate-key", "A Record key maps to different records. Choose a unique record-level key.");
@@ -91,23 +91,63 @@ export function search(snapshot: Snapshot, input: Query): SearchResult {
     const dateIndex=query.date ? (snapshot.dateFields||[]).findIndex(f=>f.id===query.date!.fieldId) : -1;
     if(query.date && dateIndex<0)throw new SearchError("date-field","The date column changed. Review the Date tab.");
     const ignoreAccents = query.ignoreAccents !== false;
-    const needle = fold(query.text, ignoreAccents);
+    // 1.1.1: a ";" list searches each item; a record matches when any item matches.
+    const list = query.text ? listTerms(query.text) : null;
+    if (list && list.length > LIMITS.listItems) throw new SearchError("list-length", `A list can have at most ${LIMITS.listItems} items. Split it and search in parts.`);
+    const terms = list || (query.text ? [query.text] : []);
+    const needles = terms.map(t => fold(t, ignoreAccents));
+    const found = new Array<boolean>(needles.length).fill(false);
     const columns = query.text ? indices.map(i => foldedColumn(p, i, ignoreAccents)) : [];
-    const test = query.mode === "exact" ? (text: string) => text === needle : query.mode === "startsWith" ? (text: string) => text.startsWith(needle) : (text: string) => text.includes(needle);
-    const hitAt = (column: readonly (string | null)[], r: number) => { const text = column[r]; return text !== null && test(text); };
+    const test = (text: string, needle: string) => query.mode === "exact" ? text === needle : query.mode === "startsWith" ? text.startsWith(needle) : text.includes(needle);
+    const hitAt = (column: readonly (string | null)[], r: number, needle: string) => { const text = column[r]; return text !== null && test(text, needle); };
+    // Owner decision (20 Dec 2026): in a list, an item of digits only matches a
+    // whole code of digits with the same number, leading zeros ignored, in every
+    // match type. Excel drops leading zeros (498028 for 00498028), and a short
+    // number must not match inside longer codes (4980 in 14980555).
+    const DIGITS = /^\d+$/, number = (text: string) => text.replace(/^0+(?=\d)/, "");
+    const codeKey = needles.map(n => list && DIGITS.test(n) ? number(n) : null);
+    const listHitAt = (column: readonly (string | null)[], r: number, i: number) => {
+        const text = column[r];
+        if (text === null) return false;
+        const code = codeKey[i];
+        return code !== null ? DIGITS.test(text) && number(text) === code : test(text, needles[i]);
+    };
+    const termHit = (r: number, i: number) => list
+        ? (query.logic === "all" ? columns.every(c => listHitAt(c, r, i)) : columns.some(c => listHitAt(c, r, i)))
+        : (query.logic === "all" ? columns.every(c => hitAt(c, r, needles[i])) : columns.some(c => hitAt(c, r, needles[i])));
+    // Exact lists: one lookup per value instead of comparing every item.
+    const exactIndex = list && query.mode === "exact" && query.logic === "any"
+        ? new Map(needles.map((n, i) => [codeKey[i] !== null ? "#" + codeKey[i] : "=" + n, i] as [string, number])) : null;
+    const textMatch = (r: number): boolean => {
+        if (!query.text) return true;
+        if (exactIndex) {
+            let hit = false;
+            for (const c of columns) {
+                const text = c[r]; if (text === null) continue;
+                const i = exactIndex.get(DIGITS.test(text) ? "#" + number(text) : "=" + text);
+                if (i !== undefined) { found[i] = true; hit = true; }
+            }
+            return hit;
+        }
+        if (!list) return termHit(r, 0);
+        let hit = false;
+        for (let i = 0; i < needles.length; i++) if (termHit(r, i)) { found[i] = true; hit = true; }
+        return hit;
+    };
     const keys: RecordKey[] = [];
     const seen = new Set<string>();
     for (let r = 0; r < p.rows.length; r++) {
         const row = p.rows[r];
-        const textHit = !query.text || (query.logic === "all" ? columns.every(c => hitAt(c, r)) : columns.some(c => hitAt(c, r)));
+        const textHit = textMatch(r);
         if (!textHit || (query.date && !dateMatches(row.dates?.[dateIndex]??null, query.date))) continue;
         const token = p.tokens[r];
         if (!seen.has(token)) {
             seen.add(token); keys.push(row.key);
-            if (keys.length > LIMITS.matches) throw new SearchError("match-limit", `More than ${LIMITS.matches.toLocaleString()} matches. Make the query more specific; the previous filter was kept.`);
+            if (keys.length > LIMITS.matches) throw new SearchError("match-limit", `More than ${LIMITS.matches.toLocaleString("en-US")} records match. Type a few more letters or add a date. The previous filter was kept.`);
         }
     }
-    return { query, keys, scanned: p.unique };
+    if (!list) return { query, keys, scanned: p.unique };
+    return { query, keys, scanned: p.unique, terms: list.length, missing: list.filter((_, i) => !found[i]) };
 }
 export function sameSnapshot(a: Snapshot | null, b: Snapshot): boolean {
     if (!a || a.complete !== b.complete || a.keyTarget.table !== b.keyTarget.table || a.keyTarget.column !== b.keyTarget.column || a.fields.length !== b.fields.length || a.rows.length !== b.rows.length) return false;

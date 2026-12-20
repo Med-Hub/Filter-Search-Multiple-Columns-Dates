@@ -1,6 +1,6 @@
 # Filter & Search – Multiple Columns & Dates
 
-Version **1.0.1** (visual 1.0.1.0). Publisher: Veilig Starten.
+Version **1.1.0** (visual 1.1.0.0). Publisher: Veilig Starten. Version 1.0.1.0 is live and Power BI certified; 1.1 is a release candidate awaiting the owner's Desktop/Service test and certification. Changes: [release notes](docs/RELEASE_NOTES_1.1.0.md).
 
 Free multi-column text/numeric search with Microsoft-licensed Date Filter Pro. The real Service ID is configured. The product remains a **candidate awaiting Power BI Desktop/Service and real-license acceptance**, not a Microsoft-certified release.
 
