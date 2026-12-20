@@ -31,6 +31,8 @@ export interface OptionsRowProps {
     /** 1.1.1: a narrow visual: short words, the date chip shows only the date,
      * the count only the number (full text on hover). */
     compact?: boolean;
+    /** 1.1.0: short words in the date editing row (rows only, not the dropdown panel). */
+    dateCompact?: boolean;
     /** 1.1.1: one suggested next step when nothing matches. */
     hint?: { label: string; run: () => void } | null;
     /** 1.1.1: a pasted list: items searched and not found. */
@@ -62,22 +64,37 @@ export const CONDITION_LABELS: Record<DateCondition, string> = { on: 'On a date'
 export const TIPS: readonly [TextKey, TextKey][] = [['tips.searchTitle', 'tips.search'], ['tips.listTitle', 'tips.list'], ['tips.clearTitle', 'tips.clear'], ['tips.datesTitle', 'tips.dates']];
 const DATE_MODES: RowMode[] = ['date', 'dateColumn', 'dateCondition', 'dateQuick'];
 
-/** Horizontal row that scrolls (wheel or touch) with soft edges when content is wider than the visual. */
-function Scroller(p: { children: React.ReactNode; className?: string; label?: string; role?: string }) {
-    const ref = React.useRef<HTMLDivElement>(null);
+/** Horizontal row that scrolls (wheel or touch) with soft edges when content is wider than the visual.
+ * 1.1.0 (owner Desktop test): when the content does not fit, small ‹ › buttons show that there is
+ * more, and the row title (lead) steps aside first; it comes back once everything fits with it. */
+function Scroller(p: { children: React.ReactNode; className?: string; label?: string; role?: string; lead?: React.ReactNode; moreLabel?: string; lessLabel?: string }) {
+    const ref = React.useRef<HTMLDivElement>(null), leadRef = React.useRef<HTMLSpanElement>(null), leadW = React.useRef(0);
     const [edges, setEdges] = React.useState({ l: false, r: false });
+    const [hideLead, setHideLead] = React.useState(false);
+    const hasLead = !!p.lead;
     const measure = React.useCallback(() => {
         const e = ref.current; if (!e) return;
+        if (leadRef.current) leadW.current = leadRef.current.getBoundingClientRect().width;
+        const over = e.scrollWidth > e.clientWidth + 1;
+        setHideLead(h => !hasLead ? false : h ? e.scrollWidth + leadW.current > e.clientWidth : over);
         const l = e.scrollLeft > 1, r = e.scrollLeft + e.clientWidth < e.scrollWidth - 1;
         setEdges(s => s.l === l && s.r === r ? s : { l, r });
-    }, []);
+    }, [hasLead]);
     React.useLayoutEffect(measure);
     React.useEffect(() => {
         const e = ref.current; if (!e || typeof ResizeObserver === 'undefined') return;
         const observer = new ResizeObserver(measure); observer.observe(e); return () => observer.disconnect();
     }, [measure]);
-    return <div ref={ref} className={`ff-scroll ${edges.l ? 'ff-fade-l' : ''} ${edges.r ? 'ff-fade-r' : ''} ${p.className || ''}`} role={p.role} aria-label={p.label}
-        onScroll={measure} onWheel={e => { const el = ref.current; if (el && el.scrollWidth > el.clientWidth && Math.abs(e.deltaY) > Math.abs(e.deltaX)) el.scrollLeft += e.deltaY; }}>{p.children}</div>;
+    const page = (dir: number) => { const e = ref.current; if (e) { e.scrollLeft += dir * Math.max(60, e.clientWidth * 0.8); measure(); } };
+    return <>
+        {hasLead && !hideLead && <span ref={leadRef} className="ff-scroll-lead">{p.lead}</span>}
+        <div className="ff-scroll-wrap">
+            {edges.l && <button type="button" className="ff-scroll-more ff-scroll-more-l" tabIndex={-1} aria-label={p.lessLabel} title={p.lessLabel} onClick={() => page(-1)}><BackIcon /></button>}
+            <div ref={ref} className={`ff-scroll ${edges.l ? 'ff-fade-l' : ''} ${edges.r ? 'ff-fade-r' : ''} ${p.className || ''}`} role={p.role} aria-label={p.label}
+                onScroll={measure} onWheel={e => { const el = ref.current; if (el && el.scrollWidth > el.clientWidth && Math.abs(e.deltaY) > Math.abs(e.deltaX)) el.scrollLeft += e.deltaY; }}>{p.children}</div>
+            {edges.r && <button type="button" className="ff-scroll-more ff-scroll-more-r" tabIndex={-1} aria-label={p.moreLabel} title={p.moreLabel} onClick={() => page(1)}><ChevronRightIcon /></button>}
+        </div>
+    </>;
 }
 function interleave(items: React.ReactNode[]): React.ReactNode[] {
     const out: React.ReactNode[] = [];
@@ -271,7 +288,7 @@ export class OptionsRow extends React.Component<OptionsRowProps, State> {
         return <>
             {p.inline && <button type="button" className="ff-backtext" aria-label={this.tx('options.backToSearch')} title={this.tx('options.backToSearch')} onClick={this.back}><BackIcon /><span>{this.tx('options.backSearch')}</span></button>}
             {p.inline && !c && <span className="ff-row-title">{this.tx('options.title')}</span>}
-            <Scroller label={this.tx('search.options')} role="toolbar">{items}{o.showMore && <button type="button" className="ff-iconbtn ff-more" data-ff-chip="more" disabled={p.disabled} aria-label={this.tx('options.more')} title={this.tx('options.more')} onClick={() => this.open('more', 'more')}><MoreIcon /></button>}</Scroller>
+            <Scroller label={this.tx('search.options')} role="toolbar" moreLabel={this.tx('scroll.more')} lessLabel={this.tx('scroll.less')}>{items}{o.showMore && <button type="button" className="ff-iconbtn ff-more" data-ff-chip="more" disabled={p.disabled} aria-label={this.tx('options.more')} title={this.tx('options.more')} onClick={() => this.open('more', 'more')}><MoreIcon /></button>}</Scroller>
             {this.status()}
             {this.tipsButton()}
         </>;
@@ -313,7 +330,8 @@ export class OptionsRow extends React.Component<OptionsRowProps, State> {
     }
 
     // ---------- strips ----------
-    private strip(label: string, body: React.ReactNode, trailing?: React.ReactNode): React.ReactNode {
+    /** pinned: always visible next to the row (the date box), never under the scroll fade. */
+    private strip(label: string, body: React.ReactNode, trailing?: React.ReactNode, pinned?: React.ReactNode): React.ReactNode {
         const msg = this.message(this.props.status.message), p = this.props;
         // 1.1.1 one-row options: the back button says where it goes, the label where you are.
         const backText = p.mode === 'dateColumn' || p.mode === 'dateCondition' || p.mode === 'dateQuick' ? this.tx('date.date') : this.tx('options.backToOptions');
@@ -321,8 +339,9 @@ export class OptionsRow extends React.Component<OptionsRowProps, State> {
             {p.inline
                 ? <button type="button" className="ff-backtext" aria-label={`${this.tx('options.back')}: ${backText}`} title={this.tx('options.backEsc')} onClick={this.back}><BackIcon />{!p.compact && <span>{backText}</span>}</button>
                 : <button type="button" className="ff-iconbtn ff-back" aria-label={this.tx('options.back')} title={this.tx('options.backEsc')} onClick={this.back}><BackIcon /></button>}
-            {label && <span className={`ff-strip-label ${p.inline ? 'ff-row-title' : ''}`}>{p.inline ? label + ':' : label}</span>}
-            <Scroller label={label || this.tx('search.options')} role="group">{body}</Scroller>
+            <Scroller label={label || this.tx('search.options')} role="group" moreLabel={this.tx('scroll.more')} lessLabel={this.tx('scroll.less')}
+                lead={label ? <span className={`ff-strip-label ${p.inline ? 'ff-row-title' : ''}`}>{p.inline ? label + ':' : label}</span> : undefined}>{body}</Scroller>
+            {pinned}
             {this.props.status.kind === 'error' && this.props.mode !== 'notice' && <button type="button" className="ff-status ff-status-error ff-strip-error" title={msg} aria-label={this.tx('search.problem', { message: msg })} onClick={() => this.open('notice', 'notice')}><AlertIcon /><span>{msg.split('\n')[0]}</span></button>}
             {trailing}
         </>;
@@ -380,7 +399,7 @@ export class OptionsRow extends React.Component<OptionsRowProps, State> {
         </>;
         return <>
             <HelpIcon />
-            <Scroller label={this.tx('tips.button')} role="group">
+            <Scroller label={this.tx('tips.button')} role="group" moreLabel={this.tx('scroll.more')} lessLabel={this.tx('scroll.less')}>
                 {this.props.tipsPanel
                     ? <span className="ff-tip"><b>{this.tx('tips.button')}</b></span>
                     : <span className="ff-tip" role="status" title={this.tx(body)}><b>{this.tx(title)}.</b> {this.tx(body)}</span>}
@@ -393,17 +412,19 @@ export class OptionsRow extends React.Component<OptionsRowProps, State> {
         const p = this.props, d = this.state.draft; if (!d) return null;
         const field = p.dateFields.find(f => f.id === d.fieldId), result = this.evaluate(d), showError = this.state.touched && !!result.error;
         const placeholder = formatExample(p.options.dateFormat, p.lang);
+        // 1.1.0 narrow row: no ‹ › day buttons (↑ ↓ still change the day); they crowded out the chips.
+        const tight = !!p.compact && p.variant !== 'menu';
         const stepper = (which: 'fromText' | 'toText', label: string, autofocus: boolean) => <span className={`ff-step ${showError && which === 'fromText' && !parseDayText(d.fromText) || showError && which === 'toText' && !parseDayText(d.toText) ? 'ff-invalid' : ''}`}>
-            <button type="button" className="ff-step-btn" tabIndex={-1} aria-label={this.tx('date.previous', { label: label.toLowerCase() })} disabled={p.disabled} onClick={() => this.step(which, -1)}><PrevIcon /></button>
+            {!tight && <button type="button" className="ff-step-btn" tabIndex={-1} aria-label={this.tx('date.previous', { label: label.toLowerCase() })} disabled={p.disabled} onClick={() => this.step(which, -1)}><PrevIcon /></button>}
             <input type="text" className="ff-step-input" aria-label={label} value={d[which]} size={11} spellCheck={false} autoComplete="off" disabled={p.disabled} data-ff-autofocus={autofocus || undefined} placeholder={placeholder}
                 aria-invalid={showError || undefined}
                 onChange={e => this.setDraft({ [which]: e.target.value } as Partial<Draft>)} onBlur={() => this.setState({ touched: true })}
                 onKeyDown={e => { if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); this.step(which, e.key === 'ArrowDown' ? 1 : -1); } if (e.key === 'Enter') { e.preventDefault(); this.apply(); } }} />
-            <button type="button" className="ff-step-btn" tabIndex={-1} aria-label={this.tx('date.next', { label: label.toLowerCase() })} disabled={p.disabled} onClick={() => this.step(which, 1)}><NextIcon /></button>
+            {!tight && <button type="button" className="ff-step-btn" tabIndex={-1} aria-label={this.tx('date.next', { label: label.toLowerCase() })} disabled={p.disabled} onClick={() => this.step(which, 1)}><NextIcon /></button>}
         </span>;
         // 1.1.0 quick dates: inline in the roomy dropdown panel; behind a chip in the
         // one-line row so the date field stays visible.
-        const active = p.date?.preset && p.date.fieldId === d.fieldId ? p.date.preset : undefined, c = !!p.compact;
+        const active = p.date?.preset && p.date.fieldId === d.fieldId ? p.date.preset : undefined, c = !!p.compact || (!!p.dateCompact && p.variant !== 'menu');
         const quick = p.options.quickDates.length > 0 && (p.variant === 'menu'
             ? <span className="ff-quick" role="group" aria-label={this.tx('quick.label')}>{this.quickChoices(d)}</span>
             : <button type="button" className={`ff-chip ${active ? 'ff-changed' : ''}`} data-ff-chip="dateQuick" disabled={p.disabled || !d.fieldId} aria-label={this.tx('quick.chipValue', { value: active ? this.tx(QUICK_KEYS[active]) : '—' })} onClick={() => this.props.onMode('dateQuick')}><span>{active ? this.tx(QUICK_KEYS[active]) : this.tx(c ? 'quick.short' : 'quick.label')}</span><ChevronDownIcon /></button>);
@@ -424,19 +445,23 @@ export class OptionsRow extends React.Component<OptionsRowProps, State> {
                 : <span className="ff-strip-label ff-chip-strong" title={field1} aria-label={field1}><CalendarIcon />{!c && field1}</span>}
             {quick}
             <button type="button" className="ff-chip" data-ff-chip="dateCondition" disabled={p.disabled} aria-label={this.tx('date.conditionValue', { value: this.tx(CONDITION_KEYS[d.condition]) })} onClick={() => this.props.onMode('dateCondition')}><span>{this.tx(c ? SHORT_CONDITION[d.condition] : CONDITION_KEYS[d.condition])}</span><ChevronDownIcon /></button>
+        </>;
+        // 1.1.0: the date box stays visible next to Apply; the chips before it scroll when space runs out.
+        const dateBox = <>
             {rangeBox ? range : <>
                 {d.condition !== 'blank' && stepper('fromText', d.condition === 'between' ? this.tx('date.from') : this.tx('date.date'), true)}
                 {d.condition === 'between' && <span className="ff-dash" aria-hidden="true">–</span>}
                 {d.condition === 'between' && stepper('toText', this.tx('date.to'), false)}
             </>}
-            {showError && !c && <span className="ff-field-error" role="status">{result.error}</span>}
+            {showError && !p.compact && <span className="ff-field-error" role="status">{result.error}</span>}
         </>;
-        return this.strip(p.inline ? this.tx('date.date') : '', body, <>
+        const inMenu = p.variant === 'menu';
+        return this.strip(p.inline ? this.tx('date.date') : '', inMenu ? <>{body}{dateBox}</> : body, <>
             <button type="button" className="ff-apply" disabled={p.disabled || !!result.error} title={result.error || this.tx('date.applyTitle')} onClick={this.apply}>{this.tx('date.apply')}</button>
             {p.date && (c
                 ? <button type="button" className="ff-iconbtn ff-remove" aria-label={this.tx('date.remove')} title={this.tx('date.remove')} disabled={p.disabled} onClick={() => { if (p.onDate(null)) p.onMode('summary'); }}><CrossIcon /></button>
                 : <button type="button" className="ff-link ff-remove" disabled={p.disabled} onClick={() => { if (p.onDate(null)) p.onMode('summary'); }}>{this.tx('date.remove')}</button>)}
-        </>);
+        </>, inMenu ? undefined : dateBox);
     }
     private quickChoices(d: Draft): React.ReactNode[] {
         const p = this.props, active = p.date?.preset && p.date.fieldId === d.fieldId ? p.date.preset : undefined;

@@ -178,11 +178,12 @@ with sync_playwright() as p:
     check('A day without rows cannot be applied for "On a date"', btn('Apply').is_disabled() and 'No rows on 9 Oct 2026' in u('.ff-field-error').inner_text() and keys() == [60637328, 60637329])
     u('.ff-step-input').fill('12 okt 2026'); u('.ff-step-input').press('Enter'); tick(); check('Typed Dutch date with Enter applies', keys() == [60637330])
     chip('date').click(); chip('dateCondition').click(); tick(); check('Condition opens as choices', mode() == 'dateCondition')
-    btn('Between').click(); tick(); f().get_by_role('textbox', name='From').fill('01/10/2026'); f().get_by_role('textbox', name='To').fill('31/10/2026')
+    # 1.1.0: below 720 px Between is one range box (the condition stays visible in narrow rows).
+    btn('Between').click(); tick(); f().get_by_role('textbox', name='Date range').fill('01/10/2026 – 31/10/2026')
     page.locator('#visualFrame').screenshot(path=str(OUT / 'date-between.png'))
     btn('Apply').click(); tick(); check('Between includes both whole end days', keys() == [60637328, 60637329, 60637330, 60637332])
     check('Range chip reads 1–31 Oct', '1–31 Oct' in u('.ff-chip-active').inner_text() if datetime.date.today().year == 2026 else '1–31 Oct 2026' in u('.ff-chip-active').inner_text())
-    chip('date').click(); f().get_by_role('textbox', name='From').fill('31/10/2026'); f().get_by_role('textbox', name='To').fill('01/10/2026'); tick()
+    chip('date').click(); f().get_by_role('textbox', name='Date range').fill('31/10/2026 – 01/10/2026'); tick()
     check('Reversed range cannot be applied', btn('Apply').is_disabled() and keys() == [60637328, 60637329, 60637330, 60637332]); u('.ff-row-options').press('Escape')
     for cond, day, expected in [('On or before', '08/10/2026', [60637328, 60637329, 60637334]), ('On or after', '31/10/2026', [60637332, 60637333]), ('No date', None, [60637331])]:
         chip('date').click(); chip('dateCondition').click(); btn(cond).click(); tick()
