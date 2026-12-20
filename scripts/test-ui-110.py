@@ -174,7 +174,7 @@ with sync_playwright() as p:
     search('billy'); check('Count in Dutch', u('.ff-status').first.inner_text().strip() == '4 resultaten')
     check('Format pane in Dutch', [c['displayName'] for c in run('ffTest.visual.getFormattingModel().cards')][:3] == ['Zoeken', 'Opties voor lezers', 'Datums'])
     shot('dutch.png')
-    chip('date').click(); tick(); check('Dutch quick dates and month names', 'Snelle datums' in chip('dateQuick').inner_text() and u('.ff-step-input').input_value() == '8 okt 2026')
+    chip('date').click(); tick(); check('Dutch quick dates and month names (600 px: short word Snel)', chip('dateQuick').inner_text().strip() == 'Snel' and chip('dateQuick').get_attribute('aria-label').startswith('Snelle datums') and u('.ff-step-input').input_value() == '8 okt 2026')
     setup(600, 76, html=HTML_NL)
     check('Power BI in Dutch (nl-NL), language "Follow Power BI": Dutch', u('.ff-row-options .ff-chip').first.inner_text().strip() == 'Bevat')
     meta("{help:{language:'en'}}"); check('Author can force English for Dutch readers', u('.ff-row-options .ff-chip').first.inner_text().strip() == 'Contains')
@@ -253,6 +253,41 @@ with sync_playwright() as p:
     setup(760, 40); u('.ff-row-search .ff-options-text').click(); tick()
     check('Wider short visual: "Options:" title and grey labels on the chips', u('.ff-row-title').count() >= 1 and u('.ff-chip-label').count() >= 2)
     shot('one-row-options-wide.png')
+
+    print('START 1.1.0: narrow rows never hide the date (owner Desktop test)', flush=True)
+    VIS = """(sel)=>{const e=document.querySelector(sel); if(!e) return 'missing'; const r=e.getBoundingClientRect(), W=document.documentElement.clientWidth;
+      if(r.width<20||r.left<0||r.right>W+0.5) return 'outside '+Math.round(r.left)+'-'+Math.round(r.right)+' of '+W;
+      const sc=e.closest('.ff-scroll'); if(sc&&sc.scrollWidth>sc.clientWidth+1){const s=sc.getBoundingClientRect(), fl=sc.scrollLeft>1, fr=sc.scrollLeft+sc.clientWidth<sc.scrollWidth-1; if((fl&&r.left<s.left+28)||(fr&&r.right>s.right-28)||r.left<s.left-0.5||r.right>s.right+0.5) return 'under the fade';}
+      return 'ok'}"""
+    def visible(sel): return f().evaluate(VIS, sel)
+    def open_date(cond):
+        (u('.ff-row-search .ff-options-text').click() if u('.ff-row-search .ff-options-text').count() else None); tick()
+        chip('date').click(); tick(200); chip('dateCondition').click(); tick(); btn(cond).click(); tick(200)
+    bad = []
+    for h in (40, 76):
+        for w in range(300, 701, 40):
+            for cond in ('On or before', 'Between'):
+                setup(w, h); open_date(cond)
+                inputs = '.ff-row-options .ff-range .ff-step-input' if u('.ff-row-options .ff-range').count() else '.ff-row-options .ff-step-input'
+                cond_ok = visible('.ff-row-options [data-ff-chip="dateCondition"]') == 'ok' or (w < 440 and u('.ff-row-options .ff-scroll-more').count() >= 1)
+                res = [visible(inputs), visible('.ff-row-options .ff-apply'), 'ok' if cond_ok else 'condition hidden without a scroll button']
+                if u(inputs).count() > 1: res.append(f().evaluate(VIS.replace('document.querySelector(sel)', 'document.querySelectorAll(sel)[1]'), inputs))
+                if any(r != 'ok' for r in res): bad.append((w, h, cond, res))
+    check('From 300 to 700 px, one or two rows: the date box and Apply always visible; the condition too from 440 px, below that behind a ‹ › button', not bad or print(bad))
+    setup(560, 40); open_date('On or before'); shot('narrow-date-560.png')
+    setup(400, 40); open_date('On or before'); shot('narrow-date-400.png')
+
+    setup(470, 40); u('.ff-row-search .ff-options-text').click(); tick(); chip('date').click(); tick(200); chip('dateQuick').click(); tick(200)
+    shot('narrow-quick-470.png')
+    check('Owner case (470 px): the title steps aside and all five quick dates fit', u('.ff-row-options .ff-row-title').count() == 0 and visible('.ff-row-options .ff-choice:last-of-type') == 'ok' and u('.ff-scroll-more-r').count() == 0)
+    setup(380, 40); u('.ff-row-search .ff-options-text').click(); tick(); chip('date').click(); tick(200); chip('dateQuick').click(); tick(200)
+    shot('narrow-quick-380.png')
+    check('Quick dates that do not fit: a visible › button to see more', u('.ff-scroll-more-r').count() == 1 and u('.ff-scroll-more-r').is_visible())
+    u('.ff-scroll-more-r').click(); tick(400); shot('narrow-quick-380-more.png')
+    check('Clicking › brings This year into view', visible('.ff-row-options .ff-choice:last-of-type') == 'ok' and u('.ff-scroll-more-l').count() == 1)
+    check('Tight row: the "Quick dates:" title makes room', u('.ff-row-options .ff-row-title').count() == 0)
+    setup(900, 40); u('.ff-row-search .ff-options-text').click(); tick(); chip('date').click(); tick(200); chip('dateQuick').click(); tick(200)
+    check('Room enough: title shown, no scroll buttons', u('.ff-row-options .ff-row-title').count() == 1 and u('.ff-scroll-more-r').count() == 0 and u('.ff-scroll-more-l').count() == 0)
 
     print('START 1.1.1: no matches, a hint (owner recommendation 1)', flush=True)
     setup(600, 76, js="ffTest.metadata={searchOptions:{mode:'startsWith'}}")

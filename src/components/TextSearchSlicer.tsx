@@ -44,6 +44,8 @@ export const RELEASE = '1.1.0';
 const TIPS_PANEL_HEIGHT = 96;
 /** 1.1.1: below this width (px) the options use short words and numbers. */
 export const COMPACT_WIDTH = 560;
+/** 1.1.0: the date editing row uses short words below this width, so the condition never scrolls away. */
+export const DATE_COMPACT_WIDTH = 720;
 
 export default class TextSearchSlicer extends React.Component<ITextSearchSlicerProps, State> {
     private input = React.createRef<HTMLInputElement>();
@@ -216,7 +218,7 @@ export default class TextSearchSlicer extends React.Component<ITextSearchSlicerP
             hasFilters: !!(this.state.text.trim() || this.state.date || p.hasActiveFilter),
             mode: this.state.rowMode, onMode: this.setRowMode, onPrefs: this.setPrefs, onFields: this.setFields, onDate: this.setDate,
             onClearAll: this.clearAll, onReset: this.resetOptions, onRetry: () => p.onRetry(this.draft()),
-            compact, hint, listInfo: p.listInfo || null,
+            compact, dateCompact: p.width < DATE_COMPACT_WIDTH, hint, listInfo: p.listInfo || null,
         };
         const inlineOptions = !twoRows && !dropdown && this.state.view === 'options' && controls;
         const narrow = p.width < 340;

@@ -210,3 +210,15 @@ button.ff-status:hover{background:var(--ff-soft);}
 .ff-guide-cols .ff-guide-steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;}
 .ff-guide-cols .ff-guide-body{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;}
 .ff-guide-line{align-items:flex-start;padding-top:8px;}
+
+/* 1.1.0 narrow rows (owner Desktop test): ‹ › show there is more; the date box stays pinned. */
+.ff-scroll-lead{display:inline-flex;align-items:center;flex:0 0 auto;min-width:0;}
+.ff-scroll-wrap{position:relative;display:flex;align-items:center;flex:1 1 auto;min-width:0;height:100%;}
+.ff-scroll-more{display:inline-flex;flex:0 0 auto;align-items:center;justify-content:center;width:18px;height:18px;margin:0 2px;padding:0;border:0;border-radius:9px;background:var(--ff-soft);color:var(--ff-accent-text);cursor:pointer;}
+.ff-scroll-more:hover{background:var(--ff-accent-faint);}
+.ff-scroll-more svg{width:11px;height:11px;stroke-width:2.6;}
+.ff-compact .ff-row-options .ff-step:not(.ff-range) .ff-step-input{width:84px;}
+.ff-row-options .ff-step,.ff-row-options .ff-range{margin-left:4px;}
+.ff-row-options .ff-field-error{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;}
+.ff-menu .ff-menu-strip .ff-scroll-wrap{flex:1 1 0;height:auto;}
+.ff-menu .ff-scroll-more{display:none;}
