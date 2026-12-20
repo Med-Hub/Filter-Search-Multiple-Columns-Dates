@@ -215,7 +215,11 @@ with sync_playwright() as p:
     setup(1150, 145, js=empty)
     check('Wide, low visual (1150 × 145): three steps side by side', u('[data-ff-guide="columns"]').count() == 1 and u('.ff-guide-step').count() == 3 and u('.ff-guide-body').count() >= 3)
     shot('welcome-columns.png')
-    size(1150, 100); tick(150); check('Lower (100 px): titles only, text on hover', u('[data-ff-guide="columns"]').count() == 1 and u('.ff-guide-step .ff-guide-body').count() == 0 and u('.ff-guide-step').first.get_attribute('title'))
+    size(1150, 115); tick(150); check('Desktop sample (150 px box, about 115 px inside): the step explanations show', u('[data-ff-guide="columns"]').count() == 1 and u('.ff-guide-step .ff-guide-body').count() == 3)
+    shot('welcome-columns-115.png')
+    clipped = [h for h in range(96, 151, 2) if (size(1150, h), tick(60), u('.ff-guide-cols').evaluate('e => e.scrollHeight > e.clientHeight + 1'))[2]]
+    check('From 96 to 150 px the steps are never cut off', not clipped or print(clipped))
+    size(1150, 96); tick(150); check('Lowest (96 px): titles only, text on hover', u('[data-ff-guide="columns"]').count() == 1 and u('.ff-guide-step .ff-guide-body').count() == 0 and u('.ff-guide-step').first.get_attribute('title'))
     size(1150, 60); tick(150); check('Under 96 px: one line', u('.ff-guide-line').count() == 1)
     size(600, 220); tick(150); check('Tall enough: the vertical card', u('[data-ff-guide="full"]').count() == 1)
 
