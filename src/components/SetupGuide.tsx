@@ -11,10 +11,12 @@ import { CheckIcon, SearchIcon } from './InputButtonIcons';
 export interface RoleNames { key: string; search: string; }
 export interface SetupGuideProps { steps: SetupSteps; lang: Language; width: number; height: number; roles?: RoleNames; }
 /** 1.1.1 layouts: the vertical card from about 190 px high; three steps side
- * by side in a wide, low visual (from 480 px wide and 96 px high, bodies from
- * 120 px); one line otherwise, at the top. 1.1.0 switched at 150 px only. */
+ * by side in a wide, low visual (from 480 px wide and 96 px high); one line
+ * otherwise, at the top. 1.1.0 switched at 150 px only. Side by side, the step
+ * explanations show whenever they fit: measured after drawing, not a fixed
+ * height (a 150 px box in Desktop leaves about 115 px and has room for them). */
 export const GUIDE_FULL_HEIGHT = 190;
-export const GUIDE_COLUMNS = { width: 480, height: 96, bodies: 120 };
+export const GUIDE_COLUMNS = { width: 480, height: 96 };
 export function guideLayout(width: number, height: number): 'full' | 'columns' | 'line' {
     if (height >= GUIDE_FULL_HEIGHT && width >= 260) return 'full';
     if (width >= GUIDE_COLUMNS.width && height >= GUIDE_COLUMNS.height) return 'columns';
@@ -36,6 +38,15 @@ export function SetupGuide(p: SetupGuideProps) {
     const datesBody = s.dates.hierarchy ? tx('welcome.datesHierarchy', { name: s.dates.hierarchy, well: tx(s.dates.hierarchyWell === 'search' ? 'welcome.wellSearch' : 'welcome.wellDates') }) : tx('welcome.datesBody');
     const stepText = [`1. ${keyTitle}: ${tx('welcome.keyBody')}`, `2. ${searchTitle}: ${tx('welcome.searchBody')}`, `3. ${tx('welcome.datesTitle')} ${tx('welcome.datesOptional')}: ${datesBody}`].join('\n');
     const layout = guideLayout(p.width, p.height);
+    const box = React.useRef<HTMLDivElement>(null);
+    const [bodiesFit, setBodiesFit] = React.useState(true);
+    const fitKey = [layout, p.width, p.height, p.lang, keyTitle, searchTitle, datesBody].join('|');
+    // Each new size or text: draw with the explanations, then drop them if the steps overflow.
+    React.useLayoutEffect(() => { setBodiesFit(true); }, [fitKey]);
+    React.useLayoutEffect(() => {
+        const el = box.current;
+        if (layout === 'columns' && bodiesFit && el && el.scrollHeight > el.clientHeight + 1) setBodiesFit(false);
+    });
     if (layout === 'line') {
         const label = s.current === 1 ? tx('welcome.stepKey') : tx('welcome.stepSearch');
         return <div className="ff-guide ff-guide-line" role="status" title={stepText}>
@@ -44,8 +55,8 @@ export function SetupGuide(p: SetupGuideProps) {
             {p.width >= 300 && <span className="ff-guide-of">{tx('welcome.stepOf', { n: s.current })}</span>}
         </div>;
     }
-    const hideBody = layout === 'columns' && p.height < GUIDE_COLUMNS.bodies;
-    return <div className={`ff-guide ${layout === 'full' ? 'ff-guide-full' : 'ff-guide-cols'}`} role="region" aria-label={tx('welcome.title')} data-ff-guide={layout}>
+    const hideBody = layout === 'columns' && !bodiesFit;
+    return <div ref={box} className={`ff-guide ${layout === 'full' ? 'ff-guide-full' : 'ff-guide-cols'}`} role="region" aria-label={tx('welcome.title')} data-ff-guide={layout}>
         <div className="ff-guide-head">
             <span className="ff-guide-logo" aria-hidden="true"><SearchIcon /></span>
             <span className="ff-guide-heading"><span className="ff-guide-name">{tx('welcome.title')}</span><span className="ff-guide-body">{tx('welcome.progress', { n: s.doneCount })}</span></span>
